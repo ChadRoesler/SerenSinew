@@ -296,6 +296,41 @@ class VoiceSettings:
 
 
 @dataclass
+class Body:
+    """One robot in the voice server's GET /bodies (docs/bodies.md in SerenSoma, 25 Nov 2026).
+
+    occupant   the mind wearing it ("wren"), or None: vacant. One mind can wear several bodies; a body
+               has one occupant at most. Psycheion puts the occupant's face on it, or the house's sleep
+               face when vacant, and empties its build-up meters whenever the occupant changes.
+    bench      a test body: no build-ups, no touch reading, kept out of the mic-light history.
+    driven     the robot this Soma talks to today. Step 1 drives one; the rest are listed, and `step`
+               says what each is waiting for."""
+    name: str = ""
+    url: str = ""
+    occupant: Optional[str] = None
+    bench: bool = False
+    added: float = 0.0
+    driven: bool = False
+    vacant: bool = False
+    step: str = ""
+
+
+@dataclass
+class Bodies:
+    """GET /bodies: the table, which one is driven, and a note on what isn't acted on yet."""
+    bodies: list[Body] = field(default_factory=list)
+    driven: Optional[str] = None
+    note: str = ""
+
+    def worn_by(self, mind: str) -> list[Body]:
+        """Every body a mind is wearing: one, several, or none."""
+        return [b for b in self.bodies if b.occupant == mind]
+
+    def get(self, name: str) -> Optional[Body]:
+        return next((b for b in self.bodies if b.name == name), None)
+
+
+@dataclass
 class HandState:
     """The head touch the hand hasn't lifted from yet, on the robot's clock (seren-soma 1.2). What lets a
     build-up keep counting through one long, unbroken scratch."""
@@ -320,6 +355,10 @@ class TouchEvent:
     index: Optional[int] = None
     showed: Optional[str] = None       # the pose it brought up, if any
     scratching: Optional[bool] = None  # head touches: part of scratching, the touch or its burst (seren-soma 1.2)
+    # kind "button" (seren-soma 1.5.1, 30 Nov 2026): an appendage button, by its name in the robot's list, and
+    # its edge: "press", "release" or "hold". ms is how long it had been down, on a release or a hold.
+    name: Optional[str] = None
+    edge: Optional[str] = None
     extra: dict[str, Any] = field(default_factory=dict)
 
 

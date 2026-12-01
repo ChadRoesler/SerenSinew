@@ -33,6 +33,8 @@ from .dtos import (  # noqa: F401
     Appendages,
     AppendageState,
     AppliedSettings,
+    Bodies,
+    Body,
     Buildup,
     ChannelSettings,
     HandState,
@@ -56,7 +58,7 @@ from .dtos import (  # noqa: F401
 
 __all__ = [
     "CAPABILITIES", "Appendage", "AppendageNight", "AppendageState", "Appendages",
-    "AppliedSettings", "Buildup", "ChannelSettings", "HandState", "HeadTouch", "Heard", "HeardLine", "MAX_BUNDLE",
+    "AppliedSettings", "Bodies", "Body", "Buildup", "ChannelSettings", "HandState", "HeadTouch", "Heard", "HeardLine", "MAX_BUNDLE",
     "NightCap", "NightSettings", "RobotConfigSource", "RobotPower", "RobotSettings", "RobotStatus", "TalkState",
     "TouchEvent",
     "TouchFeed", "TouchSpots",

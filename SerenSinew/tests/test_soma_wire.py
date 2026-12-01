@@ -256,10 +256,15 @@ def test_the_touch_feed_keys_are_fields():
     from seren_sinew.soma import TouchEvent
     for key in ("events", "last", "hand"):
         assert f'"{key}"' in feed, key
-    events = src[src.index("self.feed.append("):]
-    events = events[:events.index("\n            self.feed = ")]
-    for key in re.findall(r'"(\w+)":', events):
-        assert key in TouchEvent.__dataclass_fields__, key
+    # Every append into the feed, each read on its own (a touch's, and a button's since 30 Nov 2026), plus the
+    # dict a button event is built from just above its append.
+    appends = re.findall(r"self\.feed\.append\((\{.*?\})\)", src, re.S)
+    assert len(appends) >= 2, "expected the touch append and the button append"
+    built = re.findall(r'e = (\{"kind": "button".*?\})\n', src, re.S)
+    assert built, "expected the button event's dict"
+    for text in appends + built:
+        for key in re.findall(r'"(\w+)":', text):
+            assert key in TouchEvent.__dataclass_fields__, key
 
 
 def test_a_token_source_is_asked_again_on_a_401_and_the_request_retried():
@@ -545,3 +550,49 @@ def test_robot_client_reads_appendages_and_runs_an_action():
     a, answer = _run(go())
     assert a.providing("airflow").name == "fan" and answer["state"]["level"] == 20
     assert seen[1] == ("POST", "/api/appendages/fan", {"action": "level", "level": 20, "ms": 60000})
+
+
+# ── bodies (SerenSoma docs/bodies.md, step 1) ───────────────────────────────
+
+BODIES = {"driven": "one", "note": "Occupancy is kept, not acted on yet: every voice still goes to wren until step 2.",
+          "bodies": [
+              {"name": "one", "url": "http://192.168.0.201:8080", "occupant": "wren", "bench": False,
+               "added": 1795400000.0, "driven": True, "vacant": False, "step": "driven: this is the robot Soma talks to"},
+              {"name": "bench", "url": "http://192.168.0.202:8080", "occupant": None, "bench": True,
+               "added": 1795400100.0, "driven": False, "vacant": True, "step": "listed, not driven yet"},
+          ]}
+
+
+def test_the_body_table_parses_strictly_and_finds_what_a_mind_wears():
+    from seren_sinew.soma import Bodies
+    t = from_dict(BODIES, Bodies, strict=True)
+    assert t.driven == "one" and [b.name for b in t.worn_by("wren")] == ["one"]
+    assert t.get("bench").vacant and t.get("bench").occupant is None and t.get("nobody") is None
+
+
+def test_the_voice_client_reads_bodies_and_moves_an_occupant():
+    from seren_sinew.soma.client import SomaVoice
+    from seren_sinew.soma import Bodies
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path, json.loads(request.content or b"null")))
+        return httpx.Response(200, json=BODIES)
+
+    async def go():
+        voice = SomaVoice("http://127.0.0.1:7480", "vt", transport=httpx.MockTransport(handler))
+        got = await voice.bodies(), await voice.embody("bench", None)
+        await voice.aclose()
+        return got
+
+    t, after = _run(go())
+    assert isinstance(t, Bodies) and isinstance(after, Bodies)
+    assert seen[1] == ("POST", "/bodies/bench", {"occupant": None})
+
+
+def test_a_button_press_is_a_touch_feed_event_of_its_own_kind():
+    from seren_sinew.soma import TouchFeed
+    feed = from_dict({"events": [{"seq": 9, "t": 1.0, "kind": "button", "name": "key", "edge": "release",
+                                  "t_ms": 5000, "ms": 240, "showed": None}], "last": 9}, TouchFeed, strict=True)
+    e = feed.events[0]
+    assert e.kind == "button" and e.name == "key" and e.edge == "release" and e.ms == 240 and not e.extra

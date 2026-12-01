@@ -23,7 +23,7 @@ import httpx
 
 from ..cluster.dtos import from_dict, to_dict
 from .bundle import crc32_hex
-from .dtos import (Appendages, Heard, NightCap, RobotSettings, RobotStatus, TalkState, TouchFeed, TouchSpots, VoiceSettings,
+from .dtos import (Appendages, Bodies, Heard, NightCap, RobotSettings, RobotStatus, TalkState, TouchFeed, TouchSpots, VoiceSettings,
                    VoiceStatus)
 
 
@@ -68,9 +68,31 @@ class SomaRobot:
     """The robot's own control API."""
 
     def __init__(self, base_url: str, token: TokenSource, *, timeout: float = 10.0,
-                 transport: Optional[httpx.AsyncBaseTransport] = None):
+                 transport: Optional[httpx.AsyncBaseTransport] = None,
+                 header: str = "X-StackChan-Token", prefix: str = ""):
         self._client = httpx.AsyncClient(base_url=base_url.rstrip("/") + "/api/", timeout=timeout,
-                                         auth=_TokenAuth("X-StackChan-Token", "", token), transport=transport)
+                                         auth=_TokenAuth(header, prefix, token), transport=transport)
+
+    @classmethod
+    def via_soma(cls, soma_url: str, bearer: TokenSource, body: str = "driven", **kw: Any) -> "SomaRobot":
+        """One body's control API through Soma's pass-through, /robots/<body>/api/... (seren-soma 1.5.1).
+        Soma's own API bearer goes on the request and Soma adds that body's X-StackChan-Token, so no
+        robot token leaves Soma. ``body`` "driven" is whichever robot Soma drives right now."""
+        return cls(f"{soma_url.rstrip('/')}/robots/{body}", bearer, header="Authorization", prefix="Bearer ", **kw)
+
+    @property
+    def url(self) -> str:
+        """The robot's address, as given: http://host:port, without the /api/."""
+        return str(self._client.base_url).rstrip("/").removesuffix("/api")
+
+    def move_to(self, base_url: str) -> bool:
+        """Follow the robot to a new address (a new DHCP lease: Soma's body table says where its driven
+        body checked in from). Same token, same client. True if the address changed."""
+        new = base_url.rstrip("/") + "/api/"
+        if str(self._client.base_url) == new:
+            return False
+        self._client.base_url = new
+        return True
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -193,6 +215,18 @@ class SomaVoice:
         r = await self._client.post("settings", json=change)
         r.raise_for_status()
         return from_dict(r.json(), VoiceSettings)
+
+    async def bodies(self) -> Bodies:
+        """The robots this Soma knows and who is wearing each one."""
+        r = await self._client.get("bodies")
+        r.raise_for_status()
+        return from_dict(r.json(), Bodies)
+
+    async def embody(self, body: str, occupant: Optional[str]) -> Bodies:
+        """Put a mind in a body, or None to leave it vacant. Answers the whole table."""
+        r = await self._client.post(f"bodies/{body}", json={"occupant": occupant})
+        r.raise_for_status()
+        return from_dict(r.json(), Bodies)
 
     async def touch(self, after: int = 0) -> TouchFeed:
         r = await self._client.get("touch", params={"after": after})
